@@ -1,0 +1,82 @@
+name: Update README tool list
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/update-readme.yml'
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate README from sitemap
+        run: |
+          python3 - <<'PY'
+          import collections, re, urllib.request
+          from urllib.parse import urlparse
+          xml = urllib.request.urlopen('https://www.solvezi.com/sitemap.xml', timeout=60).read().decode('utf-8', 'ignore')
+          locs = list(dict.fromkeys(re.findall(r'<loc>\s*([^<]+?)\s*</loc>', xml)))
+          print('TOTAL_LOCS', len(locs))
+          print('FIRST_SEGMENTS', collections.Counter((urlparse(u).path.strip('/').split('/') or [''])[0] for u in locs))
+          print('DEPTHS', collections.Counter(len([p for p in urlparse(u).path.split('/') if p]) for u in locs))
+          print('TOP_LEVEL', [u for u in locs if len([p for p in urlparse(u).path.split('/') if p]) == 1])
+          excluded = {'blog','about','contact','privacy-policy','terms','terms-of-service','author','authors','category','tag','tags','page','search','login','signup','sign-up','sitemap','disclaimer','advertise','write-for-us','guest-post','cookie-policy','refund-policy','dmca'}
+          groups = collections.defaultdict(list)
+          seen = set()
+          for url in locs:
+              parts = [p for p in urlparse(url).path.split('/') if p]
+              if len(parts) < 2 or parts[0].lower() in excluded or url in seen:
+                  continue
+              seen.add(url)
+              groups[parts[0]].append((parts[-1], url))
+          acro = {'ai':'AI','api':'API','apr':'APR','bmi':'BMI','bmr':'BMR','cagr':'CAGR','cgpa':'CGPA','cpm':'CPM','emi':'EMI','gst':'GST','gpa':'GPA','hcf':'HCF','hra':'HRA','html':'HTML','jpg':'JPG','lcm':'LCM','pdf':'PDF','png':'PNG','qr':'QR','roi':'ROI','seo':'SEO','sip':'SIP','sql':'SQL','tdee':'TDEE','url':'URL','vat':'VAT','xml':'XML','xirr':'XIRR','json':'JSON','css':'CSS','csv':'CSV','rgb':'RGB','hex':'HEX','ip':'IP','mac':'MAC','uuid':'UUID','md5':'MD5','sha256':'SHA256','ascii':'ASCII','utf':'UTF','km':'km','cm':'cm','mm':'mm','kg':'kg','lb':'lb','lbs':'lbs','mph':'mph','kph':'kph'}
+          def readable(slug):
+              words = []
+              for w in slug.replace('_', '-').split('-'):
+                  if not w:
+                      continue
+                  lw = w.lower()
+                  words.append(acro.get(lw, lw.capitalize()))
+              return ' '.join(words)
+          total = sum(len(v) for v in groups.values())
+          print('TOOL_COUNT', total)
+          print('CATEGORIES', {k: len(groups[k]) for k in sorted(groups)})
+          out = []
+          out.append('# Solvezi Tools')
+          out.append('')
+          out.append('Free online calculators and tools with step-by-step solutions, by [Solvezi.com](https://www.solvezi.com/).')
+          out.append('')
+          out.append('> **Disclosure:** This repository is maintained by Solvezi.com to list and link to our own tools.')
+          out.append('')
+          out.append(f'## All tools ({total})')
+          out.append('')
+          out.append('Every calculator and tool listed in the [Solvezi sitemap](https://www.solvezi.com/sitemap.xml), grouped by category:')
+          out.append('')
+          for cat in sorted(groups, key=lambda c: readable(c).lower()):
+              items = sorted(groups[cat], key=lambda x: readable(x[0]).lower())
+              out.append(f'### {readable(cat)} ({len(items)})')
+              out.append('')
+              for slug, url in items:
+                  out.append(f'- [{readable(slug)}]({url})')
+              out.append('')
+          out.append('## Website')
+          out.append('')
+          out.append('[https://www.solvezi.com/](https://www.solvezi.com/)')
+          out.append('')
+          out.append('## Licence')
+          out.append('')
+          out.append('This list is provided for reference. The tools themselves are hosted on Solvezi.com.')
+          out.append('')
+          open('README.md', 'w', encoding='utf-8').write('\n'.join(out))
+          PY
+      - name: Commit README and remove this one-off workflow
+        run: |
+          rm .github/workflows/update-readme.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git commit -m 'List all Solvezi tools in README'
+          git push origin HEAD:main
